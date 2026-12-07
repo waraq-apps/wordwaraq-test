@@ -1,0 +1,61 @@
+name: Arabic render test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/arabic-test.yml", "tools/**"]
+concurrency:
+  group: arabic-test
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  WORDCRAFT_REGION: en-US
+jobs:
+  render:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build CLI
+        shell: bash
+        run: |
+          rustc --version
+          cargo build --release -p wordcraft-cli 2>&1 | tail -40
+          ls -la target/release/wordcraft-cli.exe
+      - name: Install IBM Plex Sans Arabic
+        shell: pwsh
+        run: |
+          $base = "https://raw.githubusercontent.com/IBM/plex/master/packages/plex-sans-arabic/fonts/complete/ttf"
+          foreach ($f in "Regular","Bold") {
+            Invoke-WebRequest "$base/IBMPlexSansArabic-$f.ttf" -OutFile "$env:TEMP\IBMPlexSansArabic-$f.ttf"
+            Copy-Item "$env:TEMP\IBMPlexSansArabic-$f.ttf" "C:\Windows\Fonts\"
+            $k = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
+            New-ItemProperty -Path $k -Name "IBM Plex Sans Arabic $f (TrueType)" -Value "IBMPlexSansArabic-$f.ttf" -PropertyType String -Force | Out-Null
+          }
+      - name: Render
+        shell: bash
+        run: |
+          mkdir out
+          CLI=target/release/wordcraft-cli.exe
+          $CLI --version | tee out/version.txt
+          $CLI commands > out/commands.txt || true
+          pip install -q pypdf pymupdf
+          for v in plex default; do
+            python tools/make_script.py $v out/script-$v.json
+            $CLI run --script out/script-$v.json --save out/$v.docx --save out/$v.pdf --save out/$v-p1.png --scale 2 2>&1 | tee out/$v-run.log || true
+            $CLI text out/$v.docx > out/$v-text-from-docx.txt || true
+            $CLI info out/$v.docx > out/$v-info.json || true
+            # round trip: open the exported DOCX and render it again
+            $CLI render out/$v.docx out/$v-docx-reopen.png --scale 2 || true
+            python tools/extract.py out/$v.pdf out/$v-pdf-text.txt out/$v-pdf-view.png || true
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arabic-test
+          path: out
