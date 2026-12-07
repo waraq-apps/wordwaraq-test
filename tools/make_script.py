@@ -22,5 +22,5 @@ if variant == "plex":
 c.append({"command": "caret.docStart"})
 for i in range(5):
     c.append({"command": "para.rtl"})
-    if i < 4: c.append({"command": "caret.paraEnd"}); c.append({"command": "caret.right"})
+    if i < 4: c.append({"command": "caret.paraDown"})
 json.dump({"template": "blank", "commands": c}, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
